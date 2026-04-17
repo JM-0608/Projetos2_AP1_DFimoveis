@@ -1,0 +1,53 @@
+################################################################
+# render.yaml — Deploy no Render.com
+# Cria 2 serviços: API (FastAPI) + Frontend (Streamlit)
+# + 1 banco de dados PostgreSQL
+################################################################
+
+databases:
+  - name: dfimoveis-db
+    databaseName: dfimoveis
+    user: dfimoveis
+    plan: free
+
+services:
+  # ── 1. API FastAPI ─────────────────────────────────────────────────────────
+  - type: web
+    name: dfimoveis-api
+    runtime: python
+    plan: free
+    buildCommand: |
+      apt-get update -y
+      apt-get install -y wget gnupg curl unzip
+      wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | apt-key add -
+      echo "deb [arch=amd64] http://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list
+      apt-get update -y
+      apt-get install -y google-chrome-stable
+      pip install -r requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: dfimoveis-db
+          property: connectionString
+      - key: PYTHONUNBUFFERED
+        value: "1"
+    healthCheckPath: /health
+
+  # ── 2. Frontend Streamlit ──────────────────────────────────────────────────
+  - type: web
+    name: dfimoveis-frontend
+    runtime: python
+    plan: free
+    buildCommand: pip install streamlit plotly pandas requests
+    startCommand: >
+      streamlit run frontend/app.py
+      --server.port $PORT
+      --server.address 0.0.0.0
+      --server.headless true
+    envVars:
+      - key: API_URL
+        fromService:
+          name: dfimoveis-api
+          type: web
+          property: host
